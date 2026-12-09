@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+ENV/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment & Secrets
+.env
+.env.local
+
+# YOLO Model Weights (auto-downloaded on first run)
+*.pt
+*.onnx
+*.engine
+
+# Runtime Data (snapshots, logs, uploads, generated alarm sound)
+data/snapshots/*
+!data/snapshots/.gitkeep
+data/logs/*
+!data/logs/.gitkeep
+data/uploads/*
+!data/uploads/.gitkeep
+data/outputs/*
+!data/outputs/.gitkeep
+data/sounds/*.wav
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

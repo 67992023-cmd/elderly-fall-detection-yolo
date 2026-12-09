@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CareGuard AI · Elderly Fall Detection (YOLO-Pose)</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <h1>CareGuard AI</h1>
+          <p class="subtitle">YOLO-Pose Elderly Fall Detection Monitor</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div id="statusPill" class="status-pill standby">
+          <span class="pulse-dot"></span>
+          <span id="statusText">STANDBY</span>
+        </div>
+        <span id="deviceBadge" class="meta-badge">DEVICE: --</span>
+        <button id="testAlarmBtn" class="btn btn-secondary" title="Play local PC alarm sound">
+          Test Alarm
+        </button>
+      </div>
+    </header>
+
+    <!-- Emergency Banner (visible only when FALL_CONFIRMED) -->
+    <div id="alertBanner" class="alert-banner hidden" role="alert">
+      <div class="alert-banner-content">
+        <span class="alert-icon">!</span>
+        <div>
+          <strong>FALL DETECTED</strong>
+          <span id="alertBannerDetail">A person appears to have fallen. Please check immediately.</span>
+        </div>
+      </div>
+      <button id="dismissBannerBtn" class="btn btn-light btn-sm">Dismiss Banner</button>
+    </div>
+
+    <!-- Main Two-Column Workspace -->
+    <main class="workspace">
+      <!-- Left Column: Live Video & Telemetry -->
+      <section class="monitor-column">
+        <div class="card video-card">
+          <div class="video-stage" id="videoStage">
+            <img id="liveFeed" class="live-feed hidden" alt="Live Fall Detection Feed" />
+            <div id="standbyOverlay" class="standby-overlay">
+              <div class="standby-icon">
+                <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 7l-7 5 7 5V7z"/>
+                  <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+                </svg>
+              </div>
+              <h2>Monitor Ready</h2>
+              <p>Connect your PC webcam, an RTSP IP camera, or run the built-in simulation to test fall detection right away.</p>
+              <div class="standby-actions">
+                <button id="quickWebcamBtn" class="btn btn-primary">Start Webcam (0)</button>
+                <button id="quickDemoBtn" class="btn btn-secondary">Run Demo Simulation</button>
+              </div>
+              <p id="streamError" class="error-text hidden"></p>
+            </div>
+          </div>
+
+          <!-- Source Controls -->
+          <div class="source-bar">
+            <div class="segmented-control" role="tablist" aria-label="Video source type">
+              <button class="seg-btn active" data-source-type="webcam">Webcam</button>
+              <button class="seg-btn" data-source-type="rtsp">RTSP Camera</button>
+              <button class="seg-btn" data-source-type="demo">Demo Simulation</button>
+            </div>
+
+            <div class="source-input-group">
+              <input
+                id="sourceInput"
+                type="text"
+                class="input"
+                value="0"
+                placeholder="Camera index (0, 1...)"
+                aria-label="Video source address or camera index"
+              />
+              <button id="startStopBtn" class="btn btn-primary">Start Monitor</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Real-Time Telemetry Strip -->
+        <div class="telemetry-grid">
+          <div class="stat-card">
+            <span class="stat-label">Frame Rate</span>
+            <span class="stat-value mono" id="metricFps">0.0 <small>FPS</small></span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Inference</span>
+            <span class="stat-value mono" id="metricLatency">0 <small>ms</small></span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Persons Tracked</span>
+            <span class="stat-value mono" id="metricPersons">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Peak Torso Angle</span>
+            <span class="stat-value mono" id="metricAngle">--</span>
+          </div>
+        </div>
+
+        <!-- Per-Person Live Posture Cards -->
+        <div class="card tracked-card">
+          <div class="card-header">
+            <h3>Active Person Telemetry</h3>
+            <span class="muted-text" id="modelNameLabel">Model: --</span>
+          </div>
+          <div id="personList" class="person-list">
+            <div class="empty-inline">No active people detected yet. Start the monitor to view live posture metrics.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Sidebar Tabs -->
+      <aside class="sidebar-column">
+        <div class="card sidebar-card">
+          <div class="sidebar-tabs" role="tablist">
+            <button class="tab-btn active" data-tab="incidents">
+              Incidents <span id="eventCountBadge" class="count-badge">0</span>
+            </button>
+            <button class="tab-btn" data-tab="settings">Settings</button>
+            <button class="tab-btn" data-tab="upload">Analyze Video</button>
+          </div>
+
+          <!-- Tab 1: Incident History -->
+          <div id="tab-incidents" class="tab-panel active">
+            <div class="panel-toolbar">
+              <span class="muted-text">Timestamped fall events &amp; snapshots</span>
+              <div class="toolbar-actions">
+                <a href="/api/events/csv" class="btn btn-secondary btn-sm" download="fall_events.csv">Export CSV</a>
+                <button id="clearEventsBtn" class="btn btn-ghost btn-sm">Clear</button>
+              </div>
+            </div>
+            <div id="eventsList" class="events-list">
+              <div class="empty-state">
+                <p>No fall incidents recorded yet.</p>
+                <small>Confirmed falls automatically save a snapshot and log entry here.</small>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Settings -->
+          <div id="tab-settings" class="tab-panel">
+            <form id="settingsForm" class="settings-form">
+              <div class="field">
+                <label for="cfgModel">YOLO-Pose Model</label>
+                <select id="cfgModel" class="input">
+                  <option value="yolo11n-pose.pt">YOLO11n-Pose (Fastest · Recommended)</option>
+                  <option value="yolo11s-pose.pt">YOLO11s-Pose (Balanced Accuracy)</option>
+                  <option value="yolo11m-pose.pt">YOLO11m-Pose (High Accuracy · GPU)</option>
+                  <option value="yolov8n-pose.pt">YOLOv8n-Pose (Classic Nano)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <div class="field-label-row">
+                  <label for="cfgTorsoAngle">Torso Angle Threshold</label>
+                  <span class="mono" id="valTorsoAngle">52°</span>
+                </div>
+                <input id="cfgTorsoAngle" type="range" min="30" max="80" step="1" value="52" />
+                <small>Higher = requires body flatter toward floor before triggering.</small>
+              </div>
+
+              <div class="field">
+                <div class="field-label-row">
+                  <label for="cfgAspectRatio">Horizontal Aspect Ratio (W/H)</label>
+                  <span class="mono" id="valAspectRatio">1.15</span>
+                </div>
+                <input id="cfgAspectRatio" type="range" min="0.85" max="1.80" step="0.05" value="1.15" />
+              </div>
+
+              <div class="field">
+                <div class="field-label-row">
+                  <label for="cfgConfirmSec">Confirmation Delay (Anti-False-Alarm)</label>
+                  <span class="mono" id="valConfirmSec">1.5s</span>
+                </div>
+                <input id="cfgConfirmSec" type="range" min="0.0" max="5.0" step="0.25" value="1.5" />
+                <small>Person must stay down for this duration before alarm fires.</small>
+              </div>
+
+              <div class="field">
+                <div class="field-label-row">
+                  <label for="cfgCooldown">Alert Cooldown</label>
+                  <span class="mono" id="valCooldown">10s</span>
+                </div>
+                <input id="cfgCooldown" type="range" min="3" max="60" step="1" value="10" />
+              </div>
+
+              <div class="field">
+                <div class="field-label-row">
+                  <label for="cfgConfidence">Detection Confidence</label>
+                  <span class="mono" id="valConfidence">0.35</span>
+                </div>
+                <input id="cfgConfidence" type="range" min="0.15" max="0.80" step="0.05" value="0.35" />
+              </div>
+
+              <div class="toggles-group">
+                <label class="toggle-row">
+                  <input id="cfgAudioAlarm" type="checkbox" checked />
+                  <span>Local PC Audio Alarm</span>
+                </label>
+                <label class="toggle-row">
+                  <input id="cfgBrowserChime" type="checkbox" checked />
+                  <span>Browser Audio Alert Chime</span>
+                </label>
+                <label class="toggle-row">
+                  <input id="cfgSnapshots" type="checkbox" checked />
+                  <span>Save Fall Snapshots</span>
+                </label>
+                <label class="toggle-row">
+                  <input id="cfgSkeleton" type="checkbox" checked />
+                  <span>Show Pose Skeleton Overlay</span>
+                </label>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Apply Settings</button>
+                <button type="button" id="resetSettingsBtn" class="btn btn-secondary">Reset Defaults</button>
+              </div>
+              <p id="settingsSavedMsg" class="success-text hidden">Settings updated live.</p>
+            </form>
+          </div>
+
+          <!-- Tab 3: Offline Video Upload Analyzer -->
+          <div id="tab-upload" class="tab-panel">
+            <div class="upload-box">
+              <p class="upload-title">Analyze Recorded Video</p>
+              <p class="muted-text">Upload an MP4, MOV, AVI, or MKV clip to run YOLO-Pose fall detection and export an annotated video.</p>
+              <input id="videoFileInput" type="file" accept=".mp4,.mov,.avi,.mkv,.webm" class="file-input" />
+              <button id="analyzeVideoBtn" class="btn btn-primary full-width">Upload &amp; Analyze Video</button>
+              <div id="uploadStatus" class="upload-status hidden"></div>
+              <div id="uploadResult" class="upload-result hidden"></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Snapshot Lightbox Modal -->
+  <div id="snapshotModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <strong id="modalTitle">Incident Snapshot</strong>
+        <button id="closeModalBtn" class="btn btn-ghost btn-sm">Close</button>
+      </div>
+      <img id="modalImage" alt="Fall incident snapshot" />
+      <p id="modalCaption" class="muted-text"></p>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
