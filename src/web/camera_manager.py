@@ -339,19 +339,56 @@ class StreamManager:
         with self._frame_cond:
             self._frame_cond.notify_all()
 
+    def _publish_status_frame(self, title: str, subtitle: str) -> None:
+        """Publish an informative placeholder frame while camera/model initializes."""
+        frame = np.full((540, 960, 3), (18, 22, 30), dtype=np.uint8)
+        cv2.putText(
+            frame,
+            title,
+            (60, 250),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.95,
+            (240, 246, 252),
+            2,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            frame,
+            subtitle,
+            (60, 295),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.62,
+            (148, 163, 184),
+            1,
+            cv2.LINE_AA,
+        )
+        ok, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+        if ok:
+            with self._lock:
+                self._latest_jpeg = buf.tobytes()
+                self._frame_seq += 1
+            with self._frame_cond:
+                self._frame_cond.notify_all()
+
     def _run_loop(self) -> None:
         if self._source_type == "demo":
             self._run_demo_loop()
             return
 
+        self._publish_status_frame(
+            f"Connecting to {self._source_type.upper()} ({self._source})...",
+            f"Initializing camera and {self.engine.config.model_name} on {self.engine.device.upper()}...",
+        )
+
         # Parse numeric webcam index vs URL/path
-        cap_source: Any = int(self._source) if self._source.isdigit() else self._source
+        is_webcam = self._source.isdigit()
+        cap_source: Any = int(self._source) if is_webcam else self._source
         cap = cv2.VideoCapture(cap_source)
         if not cap.isOpened():
             with self._lock:
                 self._error = (
                     f"Unable to open video source '{self._source}'. "
-                    "Check camera permissions, device index, or RTSP URL."
+                    "Try camera index 0 or 1, verify macOS/Windows camera permissions, or check your RTSP URL."
                 )
                 self._running = False
                 self._telemetry["running"] = False
@@ -360,17 +397,41 @@ class StreamManager:
                 self._frame_cond.notify_all()
             return
 
+        if is_webcam:
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+
         try:
+            self.engine.ensure_model_loaded()
+            failed_reads = 0
             while not self._stop_event.is_set():
                 ok, frame = cap.read()
-                if not ok:
+                if not ok or frame is None:
+                    failed_reads += 1
                     if self._source_type == "video":
                         # Loop local video files for continuous testing
                         cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                         self.engine.reset_tracking()
+                        failed_reads = 0
                         continue
-                    time.sleep(0.1)
+                    if failed_reads >= 30:
+                        with self._lock:
+                            self._error = (
+                                f"Camera '{self._source}' opened but stopped delivering frames. "
+                                "Try switching between camera index 0 and 1."
+                            )
+                            self._telemetry["error"] = self._error
+                        break
+                    time.sleep(0.05)
                     continue
+
+                failed_reads = 0
+                # Downscale ultra-high-res camera frames for smooth low-latency streaming
+                h, w = frame.shape[:2]
+                if w > 1280:
+                    scale = 1280.0 / w
+                    frame = cv2.resize(frame, (1280, int(h * scale)), interpolation=cv2.INTER_AREA)
 
                 result = self.engine.process_frame(
                     frame,

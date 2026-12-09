@@ -16,7 +16,19 @@ from src.fall_detector.engine import FallDetectionEngine
 
 
 def _cmd_web(args: argparse.Namespace) -> int:
+    import os
+    import platform
     import uvicorn
+
+    # On macOS, OpenCV's AVFoundation backend must request camera authorization on the
+    # main thread; once checked, skip auth inside background camera worker threads.
+    if platform.system().lower() == "darwin":
+        try:
+            probe = cv2.VideoCapture(0)
+            probe.release()
+        except Exception:
+            pass
+        os.environ.setdefault("OPENCV_AVFOUNDATION_SKIP_AUTH", "1")
 
     from src.web.app import create_app
 

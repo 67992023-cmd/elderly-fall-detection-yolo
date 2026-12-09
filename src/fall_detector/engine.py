@@ -45,6 +45,7 @@ class FallDetectionEngine:
         self._model = None
         self._loaded_model_name: Optional[str] = None
         self._resolved_device: str = self.config.resolve_device()
+        self._tracker_available: bool = True
 
         self.tracker = FallTracker(self.config)
         self.events = EventManager(self.config.data_path)
@@ -101,7 +102,7 @@ class FallDetectionEngine:
         assert self._model is not None
 
         try:
-            if use_tracker:
+            if use_tracker and self._tracker_available:
                 results = self._model.track(
                     frame,
                     persist=True,
@@ -119,7 +120,8 @@ class FallDetectionEngine:
                     classes=[0],
                 )
         except Exception:
-            # Fallback to plain predict if ByteTrack dependency (lap) is unavailable
+            # Disable ByteTrack if dependency is unavailable and fall back to IoU tracker
+            self._tracker_available = False
             results = self._model.predict(
                 frame,
                 conf=self.config.confidence,
