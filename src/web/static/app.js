@@ -20,6 +20,7 @@
   const liveFeed = document.getElementById("liveFeed");
   const standbyOverlay = document.getElementById("standbyOverlay");
   const streamError = document.getElementById("streamError");
+  const cameraSelect = document.getElementById("cameraSelect");
   const sourceInput = document.getElementById("sourceInput");
   const startStopBtn = document.getElementById("startStopBtn");
   const quickWebcamBtn = document.getElementById("quickWebcamBtn");
@@ -80,6 +81,40 @@
     }
   }
 
+  // Load detected PC cameras for the Webcam dropdown
+  async function loadCameras() {
+    try {
+      const res = await fetch("/api/cameras");
+      if (!res.ok) return;
+      const data = await res.json();
+      const cams = data.cameras || [];
+      if (!cams.length) return;
+      cameraSelect.innerHTML = cams
+        .map((c) => `<option value="${c.index}">${c.label}</option>`)
+        .join("");
+      // Prefer MacBook Built-in / FaceTime camera automatically when present
+      const macCam = cams.find(
+        (c) =>
+          c.label.toLowerCase().includes("macbook") ||
+          c.label.toLowerCase().includes("facetime")
+      );
+      if (macCam) {
+        cameraSelect.value = macCam.index;
+      }
+      sourceInput.value = cameraSelect.value;
+    } catch (_err) {
+      // Fallback keeps Camera 0
+    }
+  }
+
+  // Switch camera live if user changes dropdown while running
+  cameraSelect.addEventListener("change", () => {
+    sourceInput.value = cameraSelect.value;
+    if (state.running && state.sourceType === "webcam") {
+      startStream("webcam", cameraSelect.value);
+    }
+  });
+
   // Source Type Segmented Buttons
   document.querySelectorAll(".seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -87,14 +122,19 @@
       btn.classList.add("active");
       state.sourceType = btn.dataset.sourceType;
       if (state.sourceType === "webcam") {
+        cameraSelect.classList.remove("hidden");
+        sourceInput.classList.add("hidden");
         sourceInput.disabled = false;
-        sourceInput.value = "0";
-        sourceInput.placeholder = "Camera index (0, 1...)";
+        sourceInput.value = cameraSelect.value || "0";
       } else if (state.sourceType === "rtsp") {
+        cameraSelect.classList.add("hidden");
+        sourceInput.classList.remove("hidden");
         sourceInput.disabled = false;
         sourceInput.value = "";
         sourceInput.placeholder = "rtsp://user:pass@192.168.1.50:554/stream1";
       } else {
+        cameraSelect.classList.add("hidden");
+        sourceInput.classList.remove("hidden");
         sourceInput.disabled = true;
         sourceInput.value = "Built-in Pose Fall Simulation";
       }
@@ -156,13 +196,14 @@
     if (state.running) {
       stopStream();
     } else {
-      startStream(state.sourceType, sourceInput.value.trim());
+      const val = state.sourceType === "webcam" ? cameraSelect.value : sourceInput.value.trim();
+      startStream(state.sourceType, val);
     }
   });
 
   quickWebcamBtn.addEventListener("click", () => {
     document.querySelector('.seg-btn[data-source-type="webcam"]').click();
-    startStream("webcam", "0");
+    startStream("webcam", cameraSelect.value || "0");
   });
 
   quickDemoBtn.addEventListener("click", () => {
@@ -475,6 +516,7 @@
   });
 
   // Initialize
+  loadCameras();
   loadConfig();
   loadEvents();
   pollStatus();

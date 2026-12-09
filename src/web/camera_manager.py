@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import math
+import platform
+import subprocess
 import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -189,6 +192,58 @@ def _build_demo_pose(phase_sec: float, width: int = 960, height: int = 540) -> T
         float(min(height - 10.0, ys.max() + 26.0)),
     )
     return frame, bbox, kpts
+
+
+def list_available_cameras(max_indices: int = 4) -> List[Dict[str, Any]]:
+    """Probe available local webcam indices and attach friendly macOS names when possible."""
+    macos_names: List[str] = []
+    if platform.system().lower() == "darwin":
+        try:
+            out = subprocess.check_output(
+                ["system_profiler", "SPCameraDataType", "-json"],
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+            )
+            data = json.loads(out.decode("utf-8"))
+            for item in data.get("SPCameraDataType", []):
+                name = item.get("_name")
+                if name:
+                    macos_names.append(str(name))
+        except Exception:
+            pass
+
+    cameras: List[Dict[str, Any]] = []
+    for idx in range(max_indices):
+        cap = cv2.VideoCapture(idx)
+        opened = cap.isOpened()
+        if opened:
+            cap.release()
+            hint = ""
+            if macos_names:
+                # Note: OpenCV on macOS may place Continuity Camera at 0 and Built-in at 1
+                hint = f" ({', '.join(macos_names)})" if idx == 0 and len(macos_names) > 1 else ""
+            if len(macos_names) == 2:
+                # Provide clear labels so users can tell index 0 vs 1 apart easily
+                has_iphone = any("iphone" in n.lower() for n in macos_names)
+                if has_iphone:
+                    label = (
+                        f"Camera {idx} — Primary / iPhone Continuity"
+                        if idx == 0
+                        else f"Camera {idx} — MacBook Built-in / Secondary"
+                    )
+                else:
+                    label = f"Camera {idx} — {macos_names[idx]}"
+            elif idx < len(macos_names):
+                label = f"Camera {idx} — {macos_names[idx]}"
+            else:
+                label = f"Camera {idx}{hint}"
+            cameras.append({"index": str(idx), "label": label})
+        else:
+            cap.release()
+
+    if not cameras:
+        cameras.append({"index": "0", "label": "Camera 0 (Default)"})
+    return cameras
 
 
 class StreamManager:

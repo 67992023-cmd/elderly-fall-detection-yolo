@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from src.fall_detector.config import DetectorConfig
 from src.fall_detector.engine import FallDetectionEngine
-from src.web.camera_manager import StreamManager
+from src.web.camera_manager import StreamManager, list_available_cameras
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -92,6 +92,18 @@ def create_app(config: Optional[DetectorConfig] = None) -> FastAPI:
         st = stream_manager.get_status()
         st["total_events"] = len(engine.events.list_events(limit=200))
         return st
+
+    @app.get("/api/cameras")
+    def cameras():
+        if stream_manager.get_status()["running"] and stream_manager.get_status()["source_type"] == "webcam":
+            # Avoid interrupting an active OpenCV webcam handle during probe
+            return {
+                "cameras": getattr(app.state, "cached_cameras", [{"index": "0", "label": "Camera 0"}, {"index": "1", "label": "Camera 1"}]),
+                "cached": True,
+            }
+        found = list_available_cameras()
+        app.state.cached_cameras = found
+        return {"cameras": found, "cached": False}
 
     @app.post("/api/stream/start")
     def start_stream(req: StartStreamRequest):

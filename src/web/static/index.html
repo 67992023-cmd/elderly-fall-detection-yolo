@@ -64,7 +64,7 @@
               <h2>Monitor Ready</h2>
               <p>Connect your PC webcam, an RTSP IP camera, or run the built-in simulation to test fall detection right away.</p>
               <div class="standby-actions">
-                <button id="quickWebcamBtn" class="btn btn-primary">Start Webcam (0)</button>
+                <button id="quickWebcamBtn" class="btn btn-primary">Start Webcam</button>
                 <button id="quickDemoBtn" class="btn btn-secondary">Run Demo Simulation</button>
               </div>
               <p id="streamError" class="error-text hidden"></p>
@@ -80,12 +80,19 @@
             </div>
 
             <div class="source-input-group">
+              <select
+                id="cameraSelect"
+                class="input"
+                aria-label="Select PC webcam"
+              >
+                <option value="0">Camera 0 (Default)</option>
+              </select>
               <input
                 id="sourceInput"
                 type="text"
-                class="input"
+                class="input hidden"
                 value="0"
-                placeholder="Camera index (0, 1...)"
+                placeholder="rtsp://user:pass@192.168.1.50:554/stream1"
                 aria-label="Video source address or camera index"
               />
               <button id="startStopBtn" class="btn btn-primary">Start Monitor</button>
